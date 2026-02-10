@@ -1,0 +1,5 @@
+{
+  "name": "Sistema de Historial Clínico Digital",
+  "description": "Una aplicación web profesional para la gestión de historiales clínicos, incluyendo antecedentes familiares, evaluación dietética y estilos de vida, con cálculo automático de IMC y resumen asistido por IA.",
+  "requestFramePermissions": []
+}
