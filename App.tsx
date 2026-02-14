@@ -1,268 +1,245 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { FormState, HereditaryCondition } from './types';
 import { INITIAL_STATE } from './constants';
+import { Card, Input, DateInput, Select, ButtonGroup, Checkbox } from './components';
 
 const App: React.FC = () => {
   const [formData, setFormData] = useState<FormState>(INITIAL_STATE);
   const [activeStep, setActiveStep] = useState(1);
   const [errors, setErrors] = useState<string[]>([]);
 
-  // Lógica de IMC calculada (Memoizada para rendimiento)
   const imcValue = useMemo(() => {
-    if (formData.peso && formData.talla) {
-      const heightInMeters = Number(formData.talla) / 100;
-      return parseFloat((Number(formData.peso) / (heightInMeters * heightInMeters)).toFixed(2));
+    const p = parseFloat(String(formData.peso));
+    const t = parseFloat(String(formData.talla));
+    if (p > 0 && t > 0) {
+      const heightInMeters = t / 100;
+      return parseFloat((p / (heightInMeters * heightInMeters)).toFixed(2));
     }
     return 0;
   }, [formData.peso, formData.talla]);
 
   useEffect(() => {
-    setFormData(prev => ({ ...prev, imc: imcValue }));
+    if (imcValue !== formData.imc) {
+      setFormData(prev => ({ ...prev, imc: imcValue }));
+    }
   }, [imcValue]);
 
-  const handleInputChange = (field: keyof FormState, value: any) => {
+  const handleInputChange = useCallback((field: keyof FormState, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     if (errors.length > 0) setErrors([]);
-  };
+  }, [errors]);
 
   const handleHereditaryChange = (index: number, field: keyof HereditaryCondition, value: boolean) => {
-    const updated = [...formData.antecedentesHeredofamiliares];
-    updated[index] = { ...updated[index], [field]: value };
-    if (field === 'si' && value) updated[index].no = false;
-    if (field === 'no' && value) {
-      updated[index].si = false;
-      updated[index].padre = false;
-      updated[index].madre = false;
-      updated[index].otro = false;
-    }
-    setFormData(prev => ({ ...prev, antecedentesHeredofamiliares: updated }));
+    setFormData(prev => {
+      const updated = [...prev.antecedentesHeredofamiliares];
+      const item = { ...updated[index], [field]: value };
+      if (field === 'si' && value) item.no = false;
+      if (field === 'no' && value) {
+        item.si = false;
+        item.padre = false;
+        item.madre = false;
+        item.otro = false;
+      }
+      updated[index] = item;
+      return { ...prev, antecedentesHeredofamiliares: updated };
+    });
   };
 
   const validateStep = () => {
     const newErrors: string[] = [];
     if (activeStep === 1) {
       if (!formData.nombre) newErrors.push("Nombre");
+      if (!formData.fechaNacimiento) newErrors.push("Fecha de Nacimiento");
       if (!formData.telefono) newErrors.push("Teléfono");
       if (!formData.calle) newErrors.push("Calle");
-      if (!formData.numExterior) newErrors.push("Número Exterior");
-      if (!formData.colonia) newErrors.push("Colonia");
-      if (!formData.cp) newErrors.push("Código Postal");
-      if (!formData.municipio) newErrors.push("Municipio");
-      if (!formData.estado) newErrors.push("Estado");
     } else if (activeStep === 2) {
-      if (!formData.tomaMedicamento) newErrors.push("Información de medicamentos");
+      if (!formData.tomaMedicamento) newErrors.push("Medicamentos");
     } else if (activeStep === 3) {
-      if (!formData.peso || !formData.talla) newErrors.push("Peso y Talla");
-      if (!formData.comidasAlDia) newErrors.push("Comidas al día");
-      if (!formData.apetito) newErrors.push("Apetito");
+      if (!formData.peso || !formData.talla) newErrors.push("Peso/Talla");
     }
     setErrors(newErrors);
     return newErrors.length === 0;
   };
 
-  const downloadData = () => {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(formData, null, 2));
-    const downloadAnchorNode = document.createElement('a');
-    downloadAnchorNode.setAttribute("href", dataStr);
-    downloadAnchorNode.setAttribute("download", `historial_${formData.nombre.replace(/\s+/g, '_')}.json`);
-    document.body.appendChild(downloadAnchorNode);
-    downloadAnchorNode.click();
-    downloadAnchorNode.remove();
+  const downloadReport = () => {
+    const report = { ...formData, imc: imcValue, export_at: new Date().toISOString() };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Historial_${formData.nombre.replace(/\s+/g, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
-
-  const handleFinalize = () => {
-    if (validateStep()) {
-      alert("¡Historial completado! Se descargará el archivo con la información.");
-      downloadData();
-    }
-  };
-
-  // Vistas de Pasos
-  const Step1 = () => (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <h3 className="text-lg font-bold text-slate-800 mb-4">Información Personal</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Input label="Nombre Completo *" value={formData.nombre} onChange={v => handleInputChange('nombre', v)} placeholder="Nombre" />
-          <Input label="Teléfono *" value={formData.telefono} onChange={v => handleInputChange('telefono', v)} placeholder="10 dígitos" />
-          <div className="grid grid-cols-2 gap-2">
-             <Input label="F. Nacimiento" type="date" value={formData.fechaNacimiento} onChange={v => handleInputChange('fechaNacimiento', v)} />
-             <Select label="Sexo" value={formData.sexo} onChange={v => handleInputChange('sexo', v)} options={['Hombre', 'Mujer']} />
-          </div>
-          <Input label="Ocupación" value={formData.ocupacion} onChange={v => handleInputChange('ocupacion', v)} />
-        </div>
-      </div>
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <h3 className="text-lg font-bold text-slate-800 mb-4">Dirección Detallada</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="md:col-span-2"><Input label="Calle *" value={formData.calle} onChange={v => handleInputChange('calle', v)} /></div>
-          <Input label="C.P. *" value={formData.cp} onChange={v => handleInputChange('cp', v)} />
-          <Input label="Núm. Ext *" value={formData.numExterior} onChange={v => handleInputChange('numExterior', v)} />
-          <Input label="Núm. Int" value={formData.numInterior} onChange={v => handleInputChange('numInterior', v)} />
-          <Input label="Colonia *" value={formData.colonia} onChange={v => handleInputChange('colonia', v)} />
-          <Input label="Municipio *" value={formData.municipio} onChange={v => handleInputChange('municipio', v)} />
-          <Input label="Estado *" value={formData.estado} onChange={v => handleInputChange('estado', v)} />
-          <Input label="Localidad" value={formData.localidad} onChange={v => handleInputChange('localidad', v)} />
-        </div>
-      </div>
-    </div>
-  );
-
-  const Step2 = () => (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
-        <h3 className="text-lg font-bold text-slate-800 mb-4">Antecedentes Familiares</h3>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-slate-400 border-b">
-              <th className="text-left py-2">Condición</th>
-              <th className="text-center px-2">Sí</th>
-              <th className="text-center px-2">No</th>
-              <th className="text-center px-2">Padre</th>
-              <th className="text-center px-2">Madre</th>
-            </tr>
-          </thead>
-          <tbody>
-            {formData.antecedentesHeredofamiliares.map((item, idx) => (
-              <tr key={idx} className="border-b border-slate-50 last:border-0">
-                <td className="py-3 font-medium text-slate-700">{item.condition}</td>
-                <td className="text-center"><input type="checkbox" checked={item.si} onChange={e => handleHereditaryChange(idx, 'si', e.target.checked)} /></td>
-                <td className="text-center"><input type="checkbox" checked={item.no} onChange={e => handleHereditaryChange(idx, 'no', e.target.checked)} /></td>
-                <td className="text-center"><input type="checkbox" disabled={!item.si} checked={item.padre} onChange={e => handleHereditaryChange(idx, 'padre', e.target.checked)} /></td>
-                <td className="text-center"><input type="checkbox" disabled={!item.si} checked={item.madre} onChange={e => handleHereditaryChange(idx, 'madre', e.target.checked)} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <h3 className="text-lg font-bold text-slate-800 mb-4">Salud Actual</h3>
-        <Select label="¿Toma algún medicamento? *" value={formData.tomaMedicamento} onChange={v => handleInputChange('tomaMedicamento', v)} options={['Si', 'No']} />
-        {formData.tomaMedicamento === 'Si' && (
-          <div className="grid grid-cols-2 gap-4 mt-4 animate-fadeIn">
-            <Input label="¿Cuál?" value={formData.cualMedicamento} onChange={v => handleInputChange('cualMedicamento', v)} />
-            <Input label="Dosis" value={formData.queDosis} onChange={v => handleInputChange('queDosis', v)} />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
-  const Step3 = () => (
-    <div className="space-y-6 animate-fadeIn pb-12">
-      <div className="bg-blue-600 p-6 rounded-2xl text-white flex justify-around items-center shadow-lg">
-        <div className="text-center">
-          <span className="text-xs font-bold uppercase opacity-70">Peso (kg)</span>
-          <input type="number" value={formData.peso} onChange={e => handleInputChange('peso', e.target.value)} className="block w-20 bg-transparent text-2xl font-black text-center border-b-2 border-white/30 outline-none" />
-        </div>
-        <div className="text-center">
-          <span className="text-xs font-bold uppercase opacity-70">Talla (cm)</span>
-          <input type="number" value={formData.talla} onChange={e => handleInputChange('talla', e.target.value)} className="block w-20 bg-transparent text-2xl font-black text-center border-b-2 border-white/30 outline-none" />
-        </div>
-        <div className="text-center bg-white/20 p-3 rounded-xl px-6">
-          <span className="text-xs font-bold uppercase opacity-70">IMC</span>
-          <div className="text-2xl font-black">{formData.imc || '--'}</div>
-        </div>
-      </div>
-
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-6">
-        <h3 className="text-lg font-bold text-slate-800">Evaluación Dietética</h3>
-        <ButtonGroup label="Comidas al día *" value={formData.comidasAlDia} options={['2', '3', '4 o mas']} onChange={v => handleInputChange('comidasAlDia', v)} />
-        <ButtonGroup label="Apetito *" value={formData.apetito} options={['Bueno', 'Malo', 'Regular']} onChange={v => handleInputChange('apetito', v)} />
-        <ButtonGroup label="Mayor apetito en *" value={formData.horaMayorApetito} options={['Mañana', 'Medio día', 'Tarde', 'Noche']} onChange={v => handleInputChange('horaMayorApetito', v)} />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t">
-          <ButtonGroup label="¿Come solo?" value={formData.acompanadoSolo} options={['Solo', 'Acompañado']} onChange={v => handleInputChange('acompanadoSolo', v)} />
-          <ButtonGroup label="Agua al día" value={formData.vasosAgua} options={['Nada', '1-2', '3-4', '5+']} onChange={v => handleInputChange('vasosAgua', v)} />
-        </div>
-      </div>
-    </div>
-  );
 
   return (
-    <div className="max-w-3xl mx-auto px-4 pt-6 pb-32 min-h-screen">
-      {/* Header Minimalista */}
-      <div className="flex justify-center mb-8">
-        <div className="flex gap-3">
-          {[1, 2, 3, 4].map(s => (
-            <button key={s} onClick={() => s < activeStep && setActiveStep(s)} className={`w-10 h-10 rounded-full font-bold transition-all ${activeStep === s ? 'bg-blue-600 text-white shadow-lg scale-110' : activeStep > s ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-400'}`}>
-              {s}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="max-w-5xl mx-auto px-6 py-12 md:py-16 pb-32">
+      {/* Header Estilo Next.js */}
+      <header className="mb-12 text-center md:text-left">
+        <h1 className="text-4xl font-black text-slate-900 tracking-tight mb-2">Historial Clínico</h1>
+        <p className="text-slate-500 font-medium">Gestión digital de expedientes médicos y nutricionales.</p>
+      </header>
 
-      {/* Errores */}
+      {/* Stepper Progresivo */}
+      <nav className="flex items-center justify-between mb-12 max-w-2xl mx-auto md:mx-0">
+        {[1, 2, 3, 4].map(s => (
+          <div key={s} className="flex items-center group cursor-pointer" onClick={() => s < activeStep && setActiveStep(s)}>
+            <div className={`w-14 h-14 rounded-[1.25rem] flex items-center justify-center text-lg font-black transition-all ${activeStep === s ? 'bg-blue-600 text-white shadow-2xl shadow-blue-200 scale-105' : activeStep > s ? 'bg-green-100 text-green-600' : 'bg-slate-100 text-slate-300 group-hover:bg-slate-200'}`}>
+              {activeStep > s ? <i className="fa-solid fa-check"></i> : s}
+            </div>
+            {s < 4 && <div className={`w-12 h-0.5 mx-2 hidden md:block ${activeStep > s ? 'bg-green-200' : 'bg-slate-100'}`}></div>}
+          </div>
+        ))}
+      </nav>
+
+      {/* Alerta de Errores */}
       {errors.length > 0 && (
-        <div className="mb-4 p-4 bg-red-50 border-l-4 border-red-500 text-red-700 text-sm font-medium animate-fadeIn">
-          Por favor complete los campos obligatorios: {errors.join(", ")}
+        <div className="mb-8 p-5 bg-rose-50 rounded-3xl border border-rose-100 text-rose-600 text-sm font-bold flex items-center animate-in slide-in-from-top-4">
+          <i className="fa-solid fa-circle-exclamation mr-3 text-xl"></i>
+          Revisa estos campos: {errors.join(", ")}
         </div>
       )}
 
-      {/* Cuerpo del Formulario */}
-      <div className="mb-10">
-        {activeStep === 1 && <Step1 />}
-        {activeStep === 2 && <Step2 />}
-        {activeStep === 3 && <Step3 />}
-        {activeStep === 4 && (
-          <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100 text-center space-y-6 animate-fadeIn">
-            <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto text-3xl">
-              <i className="fa-solid fa-check"></i>
-            </div>
-            <h2 className="text-2xl font-bold text-slate-800">¡Todo Listo!</h2>
-            <p className="text-slate-500">Revise que la información sea correcta antes de finalizar y descargar el reporte.</p>
-            <div className="grid grid-cols-2 gap-4 text-left p-4 bg-slate-50 rounded-xl">
-               <div><span className="text-xs font-bold text-slate-400">PACIENTE</span><div className="font-bold">{formData.nombre || 'Sin nombre'}</div></div>
-               <div><span className="text-xs font-bold text-slate-400">IMC</span><div className="font-bold">{formData.imc || '--'}</div></div>
-            </div>
+      {/* Contenido Principal */}
+      <main className="min-h-[500px]">
+        {activeStep === 1 && (
+          <div className="space-y-8 animate-in">
+            <Card title="Identificación del Paciente" icon={<i className="fa-solid fa-address-card"></i>}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <Input label="Nombre Completo *" value={formData.nombre} onChange={(v:any) => handleInputChange('nombre', v)} placeholder="Escriba el nombre" />
+                <Input label="Número de Teléfono *" value={formData.telefono} onChange={(v:any) => handleInputChange('telefono', v)} placeholder="10 dígitos" />
+                <div className="grid grid-cols-2 gap-4">
+                  <DateInput label="Fecha de Nacimiento *" value={formData.fechaNacimiento} onChange={(v:any) => handleInputChange('fechaNacimiento', v)} />
+                  <Select label="Sexo" value={formData.sexo} onChange={(v:any) => handleInputChange('sexo', v)} options={['Hombre', 'Mujer']} />
+                </div>
+                <Input label="Ocupación Principal" value={formData.ocupacion} onChange={(v:any) => handleInputChange('ocupacion', v)} placeholder="Profesión u oficio" />
+              </div>
+            </Card>
+            <Card title="Ubicación y Domicilio" icon={<i className="fa-solid fa-map-location-dot"></i>}>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="md:col-span-2"><Input label="Calle *" value={formData.calle} onChange={(v:any) => handleInputChange('calle', v)} /></div>
+                <Input label="Código Postal *" value={formData.cp} onChange={(v:any) => handleInputChange('cp', v)} />
+                <Input label="Num Exterior *" value={formData.numExterior} onChange={(v:any) => handleInputChange('numExterior', v)} />
+                <Input label="Num Interior" value={formData.numInterior} onChange={(v:any) => handleInputChange('numInterior', v)} />
+                <Input label="Colonia *" value={formData.colonia} onChange={(v:any) => handleInputChange('colonia', v)} />
+                <Input label="Municipio *" value={formData.municipio} onChange={(v:any) => handleInputChange('municipio', v)} />
+                <Input label="Estado *" value={formData.estado} onChange={(v:any) => handleInputChange('estado', v)} />
+              </div>
+            </Card>
           </div>
         )}
-      </div>
 
-      {/* Navegación Fija Inferior */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-md border-t border-slate-100 p-4 z-50">
-        <div className="max-w-3xl mx-auto flex justify-between gap-4">
-          <button disabled={activeStep === 1} onClick={() => setActiveStep(s => s - 1)} className="px-8 py-3 rounded-xl font-bold text-slate-400 hover:bg-slate-50 disabled:opacity-0 transition-all">Anterior</button>
+        {activeStep === 2 && (
+          <div className="space-y-8 animate-in">
+            <Card title="Antecedentes Familiares" icon={<i className="fa-solid fa-dna"></i>}>
+              <div className="overflow-x-auto -mx-6 md:mx-0">
+                <table className="w-full">
+                  <thead>
+                    <tr className="text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-50">
+                      <th className="pb-4 text-left pl-4">Enfermedad</th>
+                      <th className="pb-4 text-center">Sí</th>
+                      <th className="pb-4 text-center">No</th>
+                      <th className="pb-4 text-center">Padre</th>
+                      <th className="pb-4 text-center">Madre</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {formData.antecedentesHeredofamiliares.map((item, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                        <td className="py-4 pl-4 font-bold text-slate-700">{item.condition}</td>
+                        <td className="py-4 text-center"><Checkbox checked={item.si} onChange={(v:any) => handleHereditaryChange(idx, 'si', v)} /></td>
+                        <td className="py-4 text-center"><Checkbox checked={item.no} color="slate" onChange={(v:any) => handleHereditaryChange(idx, 'no', v)} /></td>
+                        <td className="py-4 text-center"><Checkbox checked={item.padre} disabled={!item.si} onChange={(v:any) => handleHereditaryChange(idx, 'padre', v)} /></td>
+                        <td className="py-4 text-center"><Checkbox checked={item.madre} disabled={!item.si} onChange={(v:any) => handleHereditaryChange(idx, 'madre', v)} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+            <Card title="Estado Farmacológico" icon={<i className="fa-solid fa-pills"></i>}>
+              <div className="max-w-md mb-8">
+                <ButtonGroup label="¿Consume medicamentos actualmente? *" value={formData.tomaMedicamento} options={['Si', 'No']} onChange={(v:any) => handleInputChange('tomaMedicamento', v)} />
+              </div>
+              {formData.tomaMedicamento === 'Si' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-slate-50 animate-in">
+                  <Input label="¿Qué medicamentos?" value={formData.cualMedicamento} onChange={(v:any) => handleInputChange('cualMedicamento', v)} />
+                  <Input label="Dosis y Frecuencia" value={formData.queDosis} onChange={(v:any) => handleInputChange('queDosis', v)} />
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
+        {activeStep === 3 && (
+          <div className="space-y-8 animate-in">
+            <div className="bg-slate-900 p-10 rounded-[3rem] text-white shadow-2xl flex flex-wrap justify-around items-center gap-10 border border-white/5">
+              <div className="text-center group">
+                <label className="text-[10px] font-black uppercase opacity-40 tracking-[0.2em] block mb-3">Peso Corporal</label>
+                <div className="flex items-center justify-center">
+                  <input type="number" value={formData.peso} onChange={e => handleInputChange('peso', e.target.value)} className="bg-transparent text-5xl font-black text-center w-28 focus:text-blue-400 outline-none border-b-2 border-white/10 focus:border-blue-400 transition-all" />
+                  <span className="text-xl font-bold ml-2 opacity-50">kg</span>
+                </div>
+              </div>
+              <div className="text-center group">
+                <label className="text-[10px] font-black uppercase opacity-40 tracking-[0.2em] block mb-3">Estatura</label>
+                <div className="flex items-center justify-center">
+                  <input type="number" value={formData.talla} onChange={e => handleInputChange('talla', e.target.value)} className="bg-transparent text-5xl font-black text-center w-28 focus:text-blue-400 outline-none border-b-2 border-white/10 focus:border-blue-400 transition-all" />
+                  <span className="text-xl font-bold ml-2 opacity-50">cm</span>
+                </div>
+              </div>
+              <div className="bg-white/5 backdrop-blur-xl p-8 rounded-[2.5rem] border border-white/10 min-w-[200px] text-center shadow-inner">
+                <label className="text-[10px] font-black uppercase opacity-40 tracking-[0.2em] block mb-2">IMC Resultante</label>
+                <div className={`text-6xl font-black ${imcValue > 25 ? 'text-amber-400' : 'text-emerald-400'}`}>{imcValue || '0.0'}</div>
+              </div>
+            </div>
+
+            <Card title="Hábitos Alimenticios" icon={<i className="fa-solid fa-utensils"></i>}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+                <ButtonGroup label="Comidas al día *" value={formData.comidasAlDia} options={['2', '3', '4 o mas']} onChange={(v:any) => handleInputChange('comidasAlDia', v)} />
+                <ButtonGroup label="Calidad del Apetito *" value={formData.apetito} options={['Bueno', 'Regular', 'Malo']} onChange={(v:any) => handleInputChange('apetito', v)} />
+                <ButtonGroup label="Hidratación Diaria" value={formData.vasosAgua} options={['Nada', '1-2', '3-4', '5+']} onChange={(v:any) => handleInputChange('vasosAgua', v)} />
+                <ButtonGroup label="Pico de Apetito" value={formData.horaMayorApetito} options={['Mañana', 'Medio día', 'Tarde', 'Noche']} onChange={(v:any) => handleInputChange('horaMayorApetito', v)} />
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {activeStep === 4 && (
+          <div className="text-center bg-white p-12 md:p-24 rounded-[4rem] border border-slate-100 shadow-sm animate-in zoom-in-95">
+             <div className="w-28 h-28 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center mx-auto text-5xl mb-8 shadow-inner ring-8 ring-emerald-50/50">
+                <i className="fa-solid fa-check"></i>
+             </div>
+             <h2 className="text-4xl font-black text-slate-900 mb-4 tracking-tight">¡Validación Exitosa!</h2>
+             <p className="text-slate-400 text-lg mb-12 max-w-md mx-auto">El expediente del paciente <strong>{formData.nombre || 'N/A'}</strong> está listo para ser exportado.</p>
+             <button onClick={downloadReport} className="bg-slate-900 text-white px-12 py-5 rounded-3xl font-black text-lg shadow-2xl hover:bg-slate-800 hover:-translate-y-1 active:scale-95 transition-all flex items-center mx-auto">
+                <i className="fa-solid fa-file-export mr-3"></i> Exportar JSON Profesional
+             </button>
+          </div>
+        )}
+      </main>
+
+      {/* Footer Navigation Fija */}
+      <footer className="fixed bottom-0 left-0 right-0 bg-white/70 backdrop-blur-2xl border-t border-slate-100 p-6 z-50">
+        <div className="max-w-5xl mx-auto flex justify-between items-center">
+          <button disabled={activeStep === 1} onClick={() => setActiveStep(s => s - 1)} className="px-8 py-4 rounded-2xl font-black text-slate-400 hover:text-slate-600 hover:bg-slate-50 disabled:opacity-0 transition-all flex items-center">
+            <i className="fa-solid fa-arrow-left mr-2"></i> Atrás
+          </button>
+          
           {activeStep < 4 ? (
-            <button onClick={() => validateStep() && setActiveStep(s => s + 1)} className="bg-blue-600 text-white px-10 py-3 rounded-xl font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-95 transition-all">Siguiente</button>
+            <button onClick={() => validateStep() && setActiveStep(s => s + 1)} className="bg-blue-600 text-white px-10 py-4 rounded-2xl font-black shadow-xl shadow-blue-100 hover:bg-blue-700 active:scale-95 transition-all flex items-center">
+              Siguiente Paso <i className="fa-solid fa-chevron-right ml-3 text-xs"></i>
+            </button>
           ) : (
-            <button onClick={handleFinalize} className="bg-green-600 text-white px-10 py-3 rounded-xl font-bold shadow-lg shadow-green-200 hover:bg-green-700 active:scale-95 transition-all">Finalizar y Descargar</button>
+             <span className="text-emerald-500 font-black flex items-center gap-2">
+               <i className="fa-solid fa-circle-check"></i> PROCESO FINALIZADO
+             </span>
           )}
         </div>
-      </div>
+      </footer>
     </div>
   );
 };
-
-// Componentes Atómicos Reutilizables
-const Input = ({ label, value, onChange, type = "text", placeholder = "" }: any) => (
-  <div className="space-y-1">
-    <label className="text-xs font-bold text-slate-500 uppercase ml-1">{label}</label>
-    <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="w-full p-3 bg-slate-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-slate-700" />
-  </div>
-);
-
-const Select = ({ label, value, onChange, options }: any) => (
-  <div className="space-y-1">
-    <label className="text-xs font-bold text-slate-500 uppercase ml-1">{label}</label>
-    <select value={value} onChange={e => onChange(e.target.value)} className="w-full p-3 bg-slate-50 border-none rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-slate-700">
-      <option value="">Seleccione...</option>
-      {options.map((o: any) => <option key={o} value={o}>{o}</option>)}
-    </select>
-  </div>
-);
-
-const ButtonGroup = ({ label, value, options, onChange }: any) => (
-  <div className="space-y-2">
-    <label className="text-xs font-bold text-slate-500 uppercase ml-1">{label}</label>
-    <div className="flex flex-wrap gap-2">
-      {options.map((o: string) => (
-        <button key={o} onClick={() => onChange(o)} className={`px-4 py-2 rounded-xl text-sm font-bold border-2 transition-all ${value === o ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-slate-100 text-slate-500 hover:border-blue-200'}`}>
-          {o}
-        </button>
-      ))}
-    </div>
-  </div>
-);
 
 export default App;
